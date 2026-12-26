@@ -573,16 +573,57 @@ test('Audit 2026-12-26 P1-02 & P1-03 & P2-09: legacy v3 migrates to guest once, 
   assert.equal(profB.getState().pendingGuestMerge, false);
   assert.equal(profB.read('wish', null), null, 'Member B must not inherit legacy v3 data');
 
-  // Backup round-trip includes tier, encore, and entryCardSeq
+  // Backup round-trip includes tier, encore, and real integer entryCardSeq (both 0 and 42)
   profA.write('tier_yes_or_yes_v1', { placements: { love: 'S' }, watched: {}, custom: [] });
   profA.write('encore_setlist_v1', { openId: 'love', midId: '200-percent', encoreId: 'best-part', reason: '想再看一次', nick: 'Alice' });
-  profA.write('entry_card_seq_v2', 'HM-0042');
+  profA.write('entry_card_seq_v2', 0);
+  const codeZero = profA.exportBackup();
+  assert.equal(profB.importBackup(codeZero).ok, true, 'entry_card_seq_v2 = 0 must round-trip cleanly');
+  assert.equal(profB.read('entry_card_seq_v2', null), 0);
+
+  profA.write('entry_card_seq_v2', 42);
   const code = profA.exportBackup();
   const impRes = profB.importBackup(code);
-  assert.equal(impRes.ok, true);
+  assert.equal(impRes.ok, true, 'entry_card_seq_v2 = 42 must round-trip cleanly');
   assert.equal(profB.read('tier_yes_or_yes_v1', null)?.placements?.love, 'S');
   assert.equal(profB.read('encore_setlist_v1', null)?.nick, 'Alice');
-  assert.equal(profB.read('entry_card_seq_v2', null), 'HM-0042');
+  assert.equal(profB.read('entry_card_seq_v2', null), 42);
+
+  // Reject invalid entryCardSeq numbers (-1, non-integer, out-of-range) while keeping legacy string backward compatibility
+  const badSeqCode = 'HSM4-' + Buffer.from(JSON.stringify({ v: 4, entryCardSeq: -1 }), 'utf8').toString('base64');
+  assert.equal(profB.importBackup(badSeqCode).ok, false);
+  const badFloatCode = 'HSM4-' + Buffer.from(JSON.stringify({ v: 4, entryCardSeq: 1.5 }), 'utf8').toString('base64');
+  assert.equal(profB.importBackup(badFloatCode).ok, false);
+  const legacyStrCode = 'HSM4-' + Buffer.from(JSON.stringify({ v: 4, entryCardSeq: 'HM-0042' }), 'utf8').toString('base64');
+  assert.equal(profB.importBackup(legacyStrCode).ok, true);
+
+  // Guest entry_card_seq_v2 = 0 must NOT trigger false pendingGuestMerge; positive integer merges by Math.max
+  const seqStorage = createMockStorage();
+  seqStorage._store.set('hm:v4:guest:entry_card_seq_v2', '0');
+  const { profile: profZero } = loadProfileModule({
+    storage: seqStorage,
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ logged_in: true, member: { id: 303, username: 'cara', display_name: 'Cara' } })
+    })
+  });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(profZero.getState().pendingGuestMerge, false, 'Default 0 entryCardSeq must not trigger pendingGuestMerge');
+
+  const mergeSeqStorage = createMockStorage();
+  mergeSeqStorage._store.set('hm:v4:guest:entry_card_seq_v2', '42');
+  mergeSeqStorage._store.set('hm:v4:u_404:entry_card_seq_v2', '10');
+  const { profile: profMerge } = loadProfileModule({
+    storage: mergeSeqStorage,
+    fetchImpl: async () => ({
+      ok: true,
+      json: async () => ({ logged_in: true, member: { id: 404, username: 'dave', display_name: 'Dave' } })
+    })
+  });
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(profMerge.getState().pendingGuestMerge, true);
+  assert.equal(profMerge.claimGuestArchive(true).ok, true);
+  assert.equal(profMerge.read('entry_card_seq_v2', null), 42, 'Guest merge should keep max(memberSeq, guestSeq)');
 });
 
 test('Audit 2026-12-26 P1/P2/P3 contracts: guest claim UI, cards rollback, voice box, encore reset, danmu words tab, pet quiet, PvZ focus/sfx, local-media, badges', () => {
@@ -637,4 +678,12 @@ test('Audit 2026-12-26 P1/P2/P3 contracts: guest claim UI, cards rollback, voice
 
   // P3-03: snack-up banner no longer references removed pc-15..pc-20
   assert.doesNotMatch(plusSrc, /'pc-15'/);
+
+  // PR #116 review fixes: .diy-more-grid button styles, no leftover .fb-form-row, wall account switch guard, import resets entry card
+  const playCss = fs.readFileSync(path.join(__dirname, 'play.css'), 'utf8');
+  assert.match(playCss, /\.diy-pills button,\s*\.diy-more-grid button\b/);
+  assert.match(playCss, /\.diy-pills button\.is-on,\s*\.diy-more-grid button\.is-on\b/);
+  assert.doesNotMatch(playCss, /\.fb-form-row/);
+  assert.match(appSrc, /if \(reason === 'identity' \|\| reason === 'import'\)\s*\{\s*resetEntryCardForAccount\(\);/);
+  assert.match(appSrc, /const switchedFromMember = prevScope !== 'guest' && prevScope !== nextScope;/);
 });

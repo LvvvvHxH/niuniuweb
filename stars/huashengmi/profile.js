@@ -249,6 +249,22 @@ window.HuashengmiProfile = (() => {
     };
   }
 
+  function isValidEntryCardSeq(v) {
+    if (typeof v === 'number') return Number.isInteger(v) && v >= 0 && v <= 999999;
+    if (typeof v === 'string') return v.trim().length > 0 && v.length <= 64;
+    return isPlainObject(v);
+  }
+
+  function entryCardSeqNum(v) {
+    return (typeof v === 'number' && Number.isInteger(v) && v >= 0) ? v : 0;
+  }
+
+  function hasMeaningfulEntryCardSeq(v) {
+    if (typeof v === 'number') return Number.isInteger(v) && v > 0;
+    if (typeof v === 'string') return v.trim().length > 0;
+    return isPlainObject(v) && Object.keys(v).length > 0;
+  }
+
   function hasUnclaimedGuestData() {
     if (lsGet(deviceKey('guest_claimed_by'))) return false;
     const gWish = read('wish', null, 'guest');
@@ -259,7 +275,7 @@ window.HuashengmiProfile = (() => {
     const gTier = read('tier_yes_or_yes_v1', null, 'guest');
     const gEncore = read('encore_setlist_v1', null, 'guest');
     const gEntrySeq = read('entry_card_seq_v2', null, 'guest');
-    return Boolean(gWish || gPet || gLikes || gCheckin || gCheckinV1 || gTier || gEncore || gEntrySeq);
+    return Boolean(gWish || gPet || gLikes || gCheckin || gCheckinV1 || gTier || gEncore || hasMeaningfulEntryCardSeq(gEntrySeq));
   }
 
   function mergeGuestIntoMember(memberScope, { force = false } = {}) {
@@ -277,7 +293,8 @@ window.HuashengmiProfile = (() => {
     const gTier = read('tier_yes_or_yes_v1', null, 'guest');
     const gEncore = read('encore_setlist_v1', null, 'guest');
     const gEntrySeq = read('entry_card_seq_v2', null, 'guest');
-    if (!gWish && !gPet && !gLikes && !gCheckin.lastDay && !gTier && !gEncore && !gEntrySeq) {
+    const hasGuestSeq = hasMeaningfulEntryCardSeq(gEntrySeq);
+    if (!gWish && !gPet && !gLikes && !gCheckin.lastDay && !gTier && !gEncore && !hasGuestSeq) {
       lsSet(mergedFlag, String(Date.now()));
       return { ok: true, empty: true };
     }
@@ -297,8 +314,14 @@ window.HuashengmiProfile = (() => {
     if (gEncore && !read('encore_setlist_v1', null, memberScope)) {
       entries.push({ key: scopedKey('encore_setlist_v1', memberScope), value: JSON.stringify(gEncore) });
     }
-    if (gEntrySeq && !read('entry_card_seq_v2', null, memberScope)) {
-      entries.push({ key: scopedKey('entry_card_seq_v2', memberScope), value: JSON.stringify(gEntrySeq) });
+    if (hasGuestSeq) {
+      const mEntrySeq = read('entry_card_seq_v2', null, memberScope);
+      if (entryCardSeqNum(gEntrySeq) > 0) {
+        const mergedSeq = Math.max(entryCardSeqNum(mEntrySeq), entryCardSeqNum(gEntrySeq));
+        entries.push({ key: scopedKey('entry_card_seq_v2', memberScope), value: JSON.stringify(mergedSeq) });
+      } else if (!hasMeaningfulEntryCardSeq(mEntrySeq)) {
+        entries.push({ key: scopedKey('entry_card_seq_v2', memberScope), value: JSON.stringify(gEntrySeq) });
+      }
     }
     entries.push({ key: mergedFlag, value: String(Date.now()) });
     entries.push({ key: deviceKey('guest_claimed_by'), value: memberScope });
@@ -540,7 +563,7 @@ window.HuashengmiProfile = (() => {
     if (json.encore != null && !isPlainObject(json.encore)) {
       return '存档中的返场节目单数据格式损坏';
     }
-    if (json.entryCardSeq != null && typeof json.entryCardSeq !== 'string' && !isPlainObject(json.entryCardSeq)) {
+    if (json.entryCardSeq != null && !isValidEntryCardSeq(json.entryCardSeq)) {
       return '存档中的入坑卡编号格式损坏';
     }
     return '';
@@ -562,7 +585,7 @@ window.HuashengmiProfile = (() => {
       if (json.checkin && isPlainObject(json.checkin)) entries.push({ key: scopedKey('checkin'), value: JSON.stringify(normalizeCheckin(json.checkin)) });
       if (json.tier && isPlainObject(json.tier)) entries.push({ key: scopedKey('tier_yes_or_yes_v1'), value: JSON.stringify(json.tier) });
       if (json.encore && isPlainObject(json.encore)) entries.push({ key: scopedKey('encore_setlist_v1'), value: JSON.stringify(json.encore) });
-      if (json.entryCardSeq != null && (typeof json.entryCardSeq === 'string' || isPlainObject(json.entryCardSeq))) {
+      if (json.entryCardSeq != null && isValidEntryCardSeq(json.entryCardSeq)) {
         entries.push({ key: scopedKey('entry_card_seq_v2'), value: JSON.stringify(json.entryCardSeq) });
       }
       if (!writeBatch(entries)) {

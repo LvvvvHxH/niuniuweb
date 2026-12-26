@@ -189,8 +189,8 @@
 .diy-upload-btn:hover { transform: translateY(-1px); }
 
 .diy-pills { display: flex; flex-wrap: wrap; gap: 6px; }
-.diy-pills button { padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; border: 1.5px solid var(--line); color: var(--cocoa); }
-.diy-pills button.is-on { background: var(--butter); border-color: transparent; color: #46230d; }
+.diy-pills button, .diy-more-grid button { padding: 6px 11px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff; border: 1.5px solid var(--line); color: var(--cocoa); }
+.diy-pills button.is-on, .diy-more-grid button.is-on { background: var(--butter); border-color: transparent; color: #46230d; }
 .diy-st-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .diy-st-tabs button { padding: 5px 11px; border-radius: 999px; font-size: 12px; font-weight: 800; background: #fff5e3; color: #6e4a34; }
 .diy-st-tabs button.is-on { background: #ff9ebc; color: #fff; }
@@ -1376,7 +1376,7 @@ body.cover-open .peanut-pet,
 }
 @media (max-width: 740px) {
   .wow-dock { width: 94%; padding: 15px; border-radius: 22px; }
-  .diy-import-row, .diy-text-grid, .vc-sub-grid, .fb-form-row, .quick-note-bar, .wish-banner-bar, .gift-form-row { grid-template-columns: minmax(0, 1fr); }
+  .diy-import-row, .diy-text-grid, .vc-sub-grid, .quick-note-bar, .wish-banner-bar, .gift-form-row { grid-template-columns: minmax(0, 1fr); }
   .daily-result-card { grid-template-columns: 1fr; justify-items: center; text-align: center; }
   .album-grid { gap: 6px; }
   .album-sheet { padding: 10px; }

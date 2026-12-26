@@ -289,6 +289,8 @@
   }
 
   let resetEntryCardForAccount = () => {};
+  let wallComposeScope = '';
+  let wallComposeAutoNick = '';
 
   function syncGuestClaimBanner() {
     const bar = document.getElementById('hmGuestClaimBar');
@@ -329,27 +331,41 @@
       play?.updateDexBar?.();
       studio?.syncArcadeCounters?.();
     }
-    if (reason === 'identity') {
+    if (reason === 'identity' || reason === 'import') {
       resetEntryCardForAccount();
+    }
+    if (reason === 'identity') {
       if (route === 'wall' && data) {
         const ch = document.getElementById('hmWallComposeHost');
         const wallForm = document.getElementById('hmWallForm');
-        const nickInp = wallForm?.querySelector('input[name="nick"]');
-        const contentInp = wallForm?.querySelector('textarea[name="content"]');
-        const hasFocusInForm = Boolean(wallForm && document.activeElement && wallForm.contains(document.activeElement));
-        const liveContent = String(contentInp?.value || '');
-        const liveNick = String(nickInp?.value || '');
-        const hasTyped = Boolean(liveContent.trim() || liveNick.trim() || ui.wallPreviewing);
-        if (wallForm && (hasFocusInForm || hasTyped)) {
-          if (nickInp && !liveNick.trim() && snap?.loggedIn && snap?.shortLabel) {
-            nickInp.value = snap.shortLabel;
-          }
-          if (liveContent.trim()) {
-            writeWallDraft({ nick: nickInp?.value || '', content: liveContent, workId: ui.wallComposeWork });
-          }
-        } else {
+        const prevScope = wallComposeScope || 'guest';
+        const nextScope = snap?.scope || 'guest';
+        const switchedFromMember = prevScope !== 'guest' && prevScope !== nextScope;
+        if (switchedFromMember) {
+          // 会员 A -> 会员 B 或会员退出为游客：强制重渲染，绝不残留前账号昵称或把旧账号草稿写进新账号域
           ui.wallPreviewing = false;
           if (ch) ch.innerHTML = renderWallComposeHtml(data);
+        } else {
+          const nickInp = wallForm?.querySelector('input[name="nick"]');
+          const contentInp = wallForm?.querySelector('textarea[name="content"]');
+          const hasFocusInForm = Boolean(wallForm && document.activeElement && wallForm.contains(document.activeElement));
+          const liveContent = String(contentInp?.value || '');
+          const liveNick = String(nickInp?.value || '');
+          const editedNick = Boolean(liveNick.trim() && liveNick.trim() !== wallComposeAutoNick);
+          const hasUserTyped = Boolean(liveContent.trim() || editedNick || ui.wallPreviewing);
+          if (wallForm && (hasFocusInForm || hasUserTyped)) {
+            wallComposeScope = nextScope;
+            if (nickInp && !liveNick.trim() && snap?.loggedIn && snap?.shortLabel) {
+              nickInp.value = snap.shortLabel;
+              wallComposeAutoNick = snap.shortLabel;
+            }
+            if (liveContent.trim()) {
+              writeWallDraft({ nick: nickInp?.value || '', content: liveContent, workId: ui.wallComposeWork });
+            }
+          } else {
+            ui.wallPreviewing = false;
+            if (ch) ch.innerHTML = renderWallComposeHtml(data);
+          }
         }
       }
     }
@@ -2122,7 +2138,10 @@
     const worksList = getCuratedWorks(d);
     const workObj = ui.wallComposeWork ? worksList.find(w => w.id === ui.wallComposeWork) : null;
     const draft = readWallDraft();
-    const defaultNick = draft.nick || (profile?.getState?.().loggedIn ? profile.getState().shortLabel : '');
+    const st = profile?.getState?.();
+    wallComposeScope = st?.scope || 'guest';
+    wallComposeAutoNick = (!draft.nick && st?.loggedIn && st?.shortLabel) ? st.shortLabel : '';
+    const defaultNick = draft.nick || wallComposeAutoNick;
     const contentVal = draft.content;
 
     const previewHtml = ui.wallPreviewing
@@ -3389,7 +3408,6 @@
         const saved = profile ? profile.read('entry_card_seq_v2', null) : JSON.parse(localStorage.getItem('hm_entry_card_seq_v2') || 'null');
         if (typeof saved === 'number' && Number.isInteger(saved) && saved >= 0) return saved;
       } catch {}
-      saveSerialNum(0);
       return 0;
     }
 
@@ -3633,6 +3651,7 @@
       if (customWorkEl) { customWorkEl.value = ''; customWorkEl.hidden = true; }
       currentSerialNum = readSerialNum();
       currentSerial = formatSerialNo(currentSerialNum);
+      if (serialPreview) serialPreview.textContent = '专属编号：' + currentSerial;
       if (dlg.open) drawCard();
     };
 
